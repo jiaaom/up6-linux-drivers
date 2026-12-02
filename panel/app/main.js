@@ -412,6 +412,25 @@ function fitLayoutWidth(win) {
   });
 }
 
+// A failed load of the panel page is retried. At boot the first load can fail
+// even though t6-paneld is already listening: Chromium aborts requests in
+// flight when the host's network changes (ERR_NETWORK_CHANGED while
+// NetworkManager brings the links up), 127.0.0.1 included. Nothing else
+// reloads a failed main frame, so the kiosk would stay on its background
+// colour (a lit black screen) until restarted.
+function retryFailedLoad(win) {
+  let tries = 0;
+  let timer = null;
+  win.webContents.on('did-fail-load', (event, code, description, url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return; // -3: aborted by another navigation
+    clearTimeout(timer);
+    const delay = Math.min(500 * 2 ** tries++, 5000);
+    console.error(`panel: loading ${url} failed (${description}), retry in ${delay} ms`);
+    timer = setTimeout(() => { if (!win.isDestroyed()) win.loadURL(PANEL_URL); }, delay);
+  });
+  win.webContents.on('did-finish-load', () => { tries = 0; });
+}
+
 function createWindow() {
   const windowed = !!process.env.WINDOWED;
   const win = new BrowserWindow({
@@ -432,6 +451,7 @@ function createWindow() {
   mainWindow = win;
   routeNavKeys(win.webContents);
   fitLayoutWidth(win);
+  retryFailedLoad(win);
   win.loadURL(PANEL_URL);
   // No more Preview-toolbar geometry hack here: the weston compositor scale
   // (panel/app/compositor.ini) plus a genuinely responsive panel UI (no more fixed

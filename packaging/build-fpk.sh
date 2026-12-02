@@ -4,8 +4,14 @@
 # Output lands in build/. t6-panel runs on appliance-compositor, a separate
 # project with its own package; nothing of it is needed here.
 #
-#   ./build-fpk.sh              build both
+#   ./build-fpk.sh              build all three
 #   ./build-fpk.sh t6-control    build one
+#   NOSIGN=1 ./build-fpk.sh      build unsigned packages
+#
+# fygopack (FygoOS since 2026-11) signs packages with the developer
+# certificate imported by `fygopack cert import`. Until FygoOS hands out
+# developer certificates, build with NOSIGN=1: App Center still installs an
+# unsigned package, after a "package signature risk" notice.
 #
 # Package sources live in fpk/<name>/; their app/ payload is assembled here
 # from the rest of the repository so nothing is duplicated in git.
@@ -100,7 +106,12 @@ build_package() {
     dir=$(stage "$name")
     "payload_${name//-/_}" "$dir"
     log "packing $name $(sed -n 's/^version="\(.*\)"/\1/p' "$dir/manifest")"
-    (cd "$BUILD_DIR" && fygopack build --directory "$dir" >/dev/null) || die "fygopack build failed for $name"
+    # fygopack exits 0 even when packing fails (e.g. no developer certificate),
+    # so judge by the package it leaves, never by an older one already there.
+    rm -f "$BUILD_DIR/$name.fpk"
+    local out
+    out=$(cd "$BUILD_DIR" && fygopack build --directory "$dir" ${NOSIGN:+--nosign} 2>&1) || die "fygopack build failed for $name: $out"
+    [ -f "$BUILD_DIR/$name.fpk" ] || die "fygopack built no $name.fpk: $out"
     ls -l "$BUILD_DIR/$name.fpk"
 }
 
